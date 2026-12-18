@@ -1,0 +1,6 @@
+{
+  "name": "Ember & Crumb",
+  "description": "Artisanal dark-glass food ordering experience featuring gourmet burgers, wood-fired pizza, sandwiches, pasta, craft drinks, and desserts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
