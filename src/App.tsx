@@ -1,232 +1,210 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { CheckCircle2, RotateCcw, Search, SlidersHorizontal, Star, X } from 'lucide-react';
-import { CartDrawer } from './components/CartDrawer';
-import { CategoryStrip } from './components/CategoryStrip';
-import { CheckoutModal } from './components/CheckoutModal';
-import { DishVisual } from './components/DishVisual';
-import { Footer } from './components/Footer';
-import { Header } from './components/Header';
-import { HeroSection } from './components/HeroSection';
-import { OffersBanner } from './components/OffersBanner';
-import { ProductCard } from './components/ProductCard';
-import { ProductDetailModal } from './components/ProductDetailModal';
-import { PRODUCTS, PROMO_CODES, formatCurrency } from './data/menu';
+import { ArrowRight, Check, Heart, Tag } from 'lucide-react';
+import { AccountView } from './components/AccountView';
+import { CatalogView, type SortMode } from './components/CatalogView';
+import { CompareView } from './components/CompareView';
+import { LiquidMetalButton } from './components/LiquidMetalButton';
+import { MarketCartDrawer } from './components/MarketCartDrawer';
+import { MarketCheckoutModal } from './components/MarketCheckoutModal';
+import { MarketFooter } from './components/MarketFooter';
+import { MarketHeader } from './components/MarketHeader';
+import { MarketHero } from './components/MarketHero';
+import { MarketProductCard } from './components/MarketProductCard';
+import { ProductDetailsView } from './components/ProductDetailsView';
+import { QuickViewModal } from './components/QuickViewModal';
+import { COUPONS, MARKET_CATEGORIES, MARKET_PRODUCTS } from './data/marketplace';
 import type {
-  AddOnItem,
   CartItem,
-  CategoryId,
-  CustomizationChoice,
+  MarketCategoryId,
+  MarketProduct,
   PlacedOrder,
-  Product,
-} from './types/menu';
+  ProductVariant,
+  UserProfile,
+  ViewMode,
+} from './types/market';
 
-const STORAGE_CART_KEY = 'ember_crumb_cart_v1';
-const STORAGE_SAVED_KEY = 'ember_crumb_saved_v1';
-const STORAGE_PROMO_KEY = 'ember_crumb_promo_v1';
+const LS_CART = 'ec_market_cart_v3';
+const LS_WISHLIST = 'ec_market_wishlist_v3';
+const LS_COMPARE = 'ec_market_compare_v3';
+const LS_RECENT = 'ec_market_recent_v3';
+const LS_USER = 'ec_market_user_v2';
+const LS_ORDERS = 'ec_market_orders_v2';
+const LS_COUPON = 'ec_market_coupon_v2';
 
-type SortOption = 'featured' | 'rating' | 'price_asc' | 'price_desc';
-
-function loadJson<T>(key: string, fallback: T): T {
+function readLS<T>(key: string, fallback: T): T {
   try {
     const raw = window.localStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
+    return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
     return fallback;
   }
 }
 
 export default function App() {
-  const [cartItems, setCartItems] = useState<CartItem[]>(() =>
-    loadJson<CartItem[]>(STORAGE_CART_KEY, [])
-  );
-  const [savedIds, setSavedIds] = useState<string[]>(() =>
-    loadJson<string[]>(STORAGE_SAVED_KEY, [])
-  );
-  const [appliedPromoCode, setAppliedPromoCode] = useState<string | null>(() =>
-    loadJson<string | null>(STORAGE_PROMO_KEY, null)
+  const [cartItems, setCartItems] = useState<CartItem[]>(() => readLS(LS_CART, []));
+  const [wishlistIds, setWishlistIds] = useState<string[]>(() => readLS(LS_WISHLIST, []));
+  const [compareIds, setCompareIds] = useState<string[]>(() => readLS(LS_COMPARE, []));
+  const [recentIds, setRecentIds] = useState<string[]>(() => readLS(LS_RECENT, []));
+  const [user, setUser] = useState<UserProfile | null>(() => readLS(LS_USER, null));
+  const [orders, setOrders] = useState<PlacedOrder[]>(() => readLS(LS_ORDERS, []));
+  const [appliedCouponCode, setAppliedCouponCode] = useState<string | null>(() =>
+    readLS(LS_COUPON, null)
   );
 
-  const [activeCategory, setActiveCategory] = useState<CategoryId>('all');
+  const [view, setView] = useState<ViewMode>('home');
+  const [activeCategory, setActiveCategory] = useState<MarketCategoryId | 'all' | 'deals'>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState<SortOption>('featured');
-  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [selectedBrands, setSelectedBrands] = useState<string[]>([]);
+  const [minRating, setMinRating] = useState(0);
+  const [maxPrice, setMaxPrice] = useState(1000);
+  const [sortBy, setSortBy] = useState<SortMode>('featured');
+
+  const [activeProduct, setActiveProduct] = useState<MarketProduct | null>(null);
+  const [quickViewProduct, setQuickViewProduct] = useState<MarketProduct | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const [promoError, setPromoError] = useState<string | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [lastOrder, setLastOrder] = useState<PlacedOrder | null>(null);
-
   const toastTimer = useRef<number | null>(null);
-  const menuRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_CART_KEY, JSON.stringify(cartItems));
-    } catch {
-      // ignore storage quota failures
-    }
+    try { window.localStorage.setItem(LS_CART, JSON.stringify(cartItems)); } catch {}
   }, [cartItems]);
-
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_SAVED_KEY, JSON.stringify(savedIds));
-    } catch {
-      // ignore storage quota failures
-    }
-  }, [savedIds]);
-
+    try { window.localStorage.setItem(LS_WISHLIST, JSON.stringify(wishlistIds)); } catch {}
+  }, [wishlistIds]);
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_PROMO_KEY, JSON.stringify(appliedPromoCode));
-    } catch {
-      // ignore storage quota failures
-    }
-  }, [appliedPromoCode]);
+    try { window.localStorage.setItem(LS_COMPARE, JSON.stringify(compareIds)); } catch {}
+  }, [compareIds]);
+  useEffect(() => {
+    try { window.localStorage.setItem(LS_RECENT, JSON.stringify(recentIds)); } catch {}
+  }, [recentIds]);
+  useEffect(() => {
+    try { window.localStorage.setItem(LS_USER, JSON.stringify(user)); } catch {}
+  }, [user]);
+  useEffect(() => {
+    try { window.localStorage.setItem(LS_ORDERS, JSON.stringify(orders)); } catch {}
+  }, [orders]);
+  useEffect(() => {
+    try { window.localStorage.setItem(LS_COUPON, JSON.stringify(appliedCouponCode)); } catch {}
+  }, [appliedCouponCode]);
 
-  const showToast = (message: string) => {
-    setToast(message);
+  const showToast = (msg: string) => {
+    setToast(msg);
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 2600);
+    toastTimer.current = window.setTimeout(() => setToast(null), 2400);
   };
 
-  useEffect(() => {
-    return () => {
-      if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    };
-  }, []);
-
-  const categoryCounts = useMemo<Record<CategoryId, number>>(() => {
-    const counts: Record<CategoryId, number> = {
-      all: PRODUCTS.length,
-      burgers: 0,
-      pizza: 0,
-      sandwiches: 0,
-      pasta: 0,
-      drinks: 0,
-      desserts: 0,
-      saved: savedIds.length,
-    };
-    for (const product of PRODUCTS) {
-      counts[product.category] += 1;
-    }
-    return counts;
-  }, [savedIds.length]);
-
-  const filteredProducts = useMemo(() => {
+  // Filtered Catalog Products
+  const catalogProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const list = PRODUCTS.filter((product) => {
-      if (activeCategory === 'saved') {
-        if (!savedIds.includes(product.id)) return false;
-      } else if (activeCategory !== 'all' && product.category !== activeCategory) {
+    const list = MARKET_PRODUCTS.filter((p) => {
+      if (activeCategory === 'deals' && !p.flags.dealOfDay && p.discountPercent < 25) return false;
+      if (activeCategory !== 'all' && activeCategory !== 'deals' && p.category !== activeCategory) {
         return false;
       }
-      if (!q) return true;
-      return (
-        product.name.toLowerCase().includes(q) ||
-        product.category.toLowerCase().includes(q) ||
-        product.shortDesc.toLowerCase().includes(q) ||
-        product.tastingNotes.some((note) => note.toLowerCase().includes(q))
-      );
+      if (selectedBrands.length > 0 && !selectedBrands.includes(p.brand)) return false;
+      if (p.rating < minRating) return false;
+      if (p.price > maxPrice) return false;
+      if (q) {
+        const hay = `${p.name} ${p.brand} ${p.category} ${p.shortDesc}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
     });
 
-    if (sortBy === 'rating') return [...list].sort((a, b) => b.rating - a.rating);
     if (sortBy === 'price_asc') return [...list].sort((a, b) => a.price - b.price);
     if (sortBy === 'price_desc') return [...list].sort((a, b) => b.price - a.price);
+    if (sortBy === 'discount') return [...list].sort((a, b) => b.discountPercent - a.discountPercent);
+    if (sortBy === 'rating') return [...list].sort((a, b) => b.rating - a.rating);
     return list;
-  }, [activeCategory, searchQuery, savedIds, sortBy]);
+  }, [activeCategory, selectedBrands, minRating, maxPrice, searchQuery, sortBy]);
 
-  const trendingProducts = useMemo(
-    () => PRODUCTS.filter((p) => p.trending && p.image).slice(0, 3),
+  // Curated Homepage Collections
+  const dealsProducts = useMemo(
+    () => MARKET_PRODUCTS.filter((p) => p.flags.dealOfDay).slice(0, 4),
     []
+  );
+  const trendingProducts = useMemo(
+    () => MARKET_PRODUCTS.filter((p) => p.flags.trending && p.image).slice(0, 4),
+    []
+  );
+  const bestSellers = useMemo(
+    () => MARKET_PRODUCTS.filter((p) => p.flags.bestSeller).slice(0, 4),
+    []
+  );
+  const newArrivals = useMemo(
+    () => MARKET_PRODUCTS.filter((p) => p.flags.newArrival).slice(0, 4),
+    []
+  );
+  const recommendedProducts = useMemo(
+    () => MARKET_PRODUCTS.filter((p) => p.flags.recommended).slice(0, 4),
+    []
+  );
+  const recentlyViewed = useMemo(
+    () =>
+      recentIds
+        .map((id) => MARKET_PRODUCTS.find((p) => p.id === id))
+        .filter((p): p is MarketProduct => Boolean(p))
+        .slice(0, 4),
+    [recentIds]
   );
 
   // Cart Calculations
-  const subtotal = useMemo(() => {
-    return cartItems.reduce((sum, item) => {
-      const unitTotal =
-        item.unitBasePrice +
-        item.selectedOption.priceDelta +
-        item.selectedAddOns.reduce((a, b) => a + b.price, 0);
-      return sum + unitTotal * item.quantity;
-    }, 0);
-  }, [cartItems]);
-
-  const appliedPromo = useMemo(
-    () => PROMO_CODES.find((p) => p.code === appliedPromoCode) ?? null,
-    [appliedPromoCode]
+  const subtotal = useMemo(
+    () =>
+      cartItems.reduce(
+        (sum, i) => sum + (i.unitBasePrice + i.selectedVariant.priceDelta) * i.quantity,
+        0
+      ),
+    [cartItems]
   );
-
+  const appliedCoupon = useMemo(
+    () => COUPONS.find((c) => c.code === appliedCouponCode) ?? null,
+    [appliedCouponCode]
+  );
   const discount = useMemo(() => {
-    if (!appliedPromo || !appliedPromo.discountPercent) return 0;
-    if (appliedPromo.minSubtotal && subtotal < appliedPromo.minSubtotal) return 0;
-    return subtotal * (appliedPromo.discountPercent / 100);
-  }, [appliedPromo, subtotal]);
-
-  const deliveryFee = useMemo(() => {
+    if (!appliedCoupon || subtotal < appliedCoupon.minOrder) return 0;
+    if (appliedCoupon.discountPercent) return subtotal * (appliedCoupon.discountPercent / 100);
+    if (appliedCoupon.flatOff) return Math.min(subtotal, appliedCoupon.flatOff);
+    return 0;
+  }, [appliedCoupon, subtotal]);
+  const shippingFee = useMemo(() => {
     if (cartItems.length === 0) return 0;
-    if (subtotal >= 35) return 0;
-    if (
-      appliedPromo?.freeDelivery &&
-      (!appliedPromo.minSubtotal || subtotal >= appliedPromo.minSubtotal)
-    ) {
-      return 0;
-    }
-    return 4.99;
-  }, [cartItems.length, subtotal, appliedPromo]);
-
+    if (subtotal >= 50) return 0;
+    if (appliedCoupon?.freeShipping && subtotal >= appliedCoupon.minOrder) return 0;
+    return 7.99;
+  }, [cartItems.length, subtotal, appliedCoupon]);
   const tax = Math.max(0, (subtotal - discount) * 0.08);
-  const total = Math.max(0, subtotal - discount + deliveryFee + tax);
-  const totalItemsCount = cartItems.reduce((sum, i) => sum + i.quantity, 0);
+  const total = Math.max(0, subtotal - discount + shippingFee + tax);
+  const cartCount = cartItems.reduce((sum, i) => sum + i.quantity, 0);
 
-  const scrollToMenu = () => {
-    menuRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  // Actions
+  const openProductPage = (product: MarketProduct) => {
+    setActiveProduct(product);
+    setRecentIds((prev) => [product.id, ...prev.filter((id) => id !== product.id)].slice(0, 8));
+    setView('product');
   };
 
-  const handleNavigate = (section: 'home' | 'menu' | 'offers' | 'saved') => {
-    if (section === 'home') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } else if (section === 'offers') {
-      document.getElementById('offers')?.scrollIntoView({ behavior: 'smooth' });
-    } else if (section === 'saved') {
-      setActiveCategory('saved');
-      scrollToMenu();
-    } else {
-      scrollToMenu();
-    }
+  const selectCategory = (cat: MarketCategoryId | 'all' | 'deals') => {
+    setActiveCategory(cat);
+    setView('catalog');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleToggleSave = (id: string) => {
-    const product = PRODUCTS.find((p) => p.id === id);
-    setSavedIds((prev) => {
-      const exists = prev.includes(id);
-      if (product) {
-        showToast(exists ? `Removed ${product.name} from saved` : `Saved ${product.name}`);
-      }
-      return exists ? prev.filter((item) => item !== id) : [...prev, id];
-    });
-  };
-
-  const addItemToCart = (
-    product: Product,
-    option: CustomizationChoice,
-    addOns: AddOnItem[],
-    quantity: number,
-    note = '',
-    openCheckout = false
+  const addToCart = (
+    product: MarketProduct,
+    variant: ProductVariant = product.variants[0],
+    qty = 1,
+    buyNow = false
   ) => {
-    const sortedAddOnIds = [...addOns].map((a) => a.id).sort().join(',');
-    const trimmedNote = note.trim();
-    const cartKey = `${product.id}__${option.id}__${sortedAddOnIds}__${trimmedNote}`;
-
+    const cartKey = `${product.id}__${variant.id}`;
     setCartItems((prev) => {
-      const existingIndex = prev.findIndex((i) => i.cartKey === cartKey);
-      if (existingIndex >= 0) {
-        return prev.map((item, idx) =>
-          idx === existingIndex
-            ? { ...item, quantity: Math.min(20, item.quantity + quantity) }
-            : item
+      const idx = prev.findIndex((i) => i.cartKey === cartKey);
+      if (idx >= 0) {
+        return prev.map((item, i) =>
+          i === idx ? { ...item, quantity: Math.min(product.stock, item.quantity + qty) } : item
         );
       }
       return [
@@ -235,325 +213,377 @@ export default function App() {
           cartKey,
           productId: product.id,
           name: product.name,
+          brand: product.brand,
           category: product.category,
           image: product.image,
-          artVariant: product.artVariant,
           unitBasePrice: product.price,
-          selectedOption: option,
-          selectedAddOns: addOns,
-          quantity,
-          note: trimmedNote || undefined,
+          originalPrice: product.originalPrice,
+          selectedVariant: variant,
+          quantity: qty,
         },
       ];
     });
-
-    setSelectedProduct(null);
-    if (openCheckout) {
+    if (buyNow) {
       setCartOpen(false);
       setCheckoutOpen(true);
     } else {
-      showToast(`Added ${quantity}x ${product.name} to bag`);
+      showToast(`Added ${qty}x ${product.name} to cart`);
     }
   };
 
-  const handleQuickAdd = (product: Product) => {
-    addItemToCart(product, product.customization.options[0], [], 1, '', false);
+  const toggleWishlist = (id: string) => {
+    const prod = MARKET_PRODUCTS.find((p) => p.id === id);
+    setWishlistIds((prev) => {
+      const exists = prev.includes(id);
+      if (prod) {
+        showToast(exists ? `Removed from wishlist` : `Saved ${prod.name}`);
+      }
+      return exists ? prev.filter((x) => x !== id) : [id, ...prev];
+    });
   };
 
-  const handleUpdateQty = (cartKey: string, delta: number) => {
-    setCartItems((prev) =>
-      prev
-        .map((item) =>
-          item.cartKey === cartKey ? { ...item, quantity: item.quantity + delta } : item
-        )
-        .filter((item) => item.quantity > 0)
-    );
+  const toggleCompare = (id: string) => {
+    setCompareIds((prev) => {
+      if (prev.includes(id)) {
+        showToast('Removed from compare list');
+        return prev.filter((x) => x !== id);
+      }
+      if (prev.length >= 4) {
+        showToast('Compare up to 4 products at a time');
+        return prev;
+      }
+      showToast('Added to product comparison');
+      return [...prev, id];
+    });
   };
 
-  const handleRemoveItem = (cartKey: string) => {
-    setCartItems((prev) => prev.filter((item) => item.cartKey !== cartKey));
-  };
-
-  const handleApplyPromoCode = (rawCode: string) => {
+  const handleApplyCoupon = (rawCode: string) => {
     const code = rawCode.trim().toUpperCase();
-    const match = PROMO_CODES.find((p) => p.code === code);
+    const match = COUPONS.find((c) => c.code === code);
     if (!match) {
-      setPromoError(`Code "${code}" not found. Try MOOD15 or EMBERFREE.`);
+      setCouponError(`Invalid code "${code}". Try BAZAAR15, SAVE25, or FREESHIP.`);
       return;
     }
-    setPromoError(null);
-    setAppliedPromoCode(match.code);
-    showToast(`Offer ${match.code} applied to your bag`);
+    setCouponError(null);
+    setAppliedCouponCode(match.code);
+    showToast(`Coupon ${match.code} applied!`);
   };
 
   const handleOrderPlaced = (order: PlacedOrder) => {
-    setLastOrder(order);
+    setOrders((prev) => [order, ...prev]);
     setCartItems([]);
-    setAppliedPromoCode(null);
+    setAppliedCouponCode(null);
   };
+
+  const resetFilters = () => {
+    setActiveCategory('all');
+    setSearchQuery('');
+    setSelectedBrands([]);
+    setMinRating(0);
+    setMaxPrice(1000);
+    setSortBy('featured');
+  };
+
+  const renderSection = (
+    title: string,
+    subtitle: string,
+    products: MarketProduct[],
+    ctaCategory?: MarketCategoryId | 'all' | 'deals'
+  ) => (
+    <section className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 py-6">
+      <div className="flex items-end justify-between gap-4 mb-5">
+        <div>
+          <p className="text-xs text-[#705443]">{subtitle}</p>
+          <h2 className="text-2xl sm:text-3xl text-[#2B1E17]">{title}</h2>
+        </div>
+        {ctaCategory && (
+          <button
+            type="button"
+            onClick={() => selectCategory(ctaCategory)}
+            className="inline-flex items-center gap-1 text-xs sm:text-sm text-[#B65335] hover:text-[#8F3E25] underline underline-offset-4 whitespace-nowrap cursor-pointer"
+          >
+            <span>View All</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        {products.map((p) => (
+          <MarketProductCard
+            key={p.id}
+            product={p}
+            isWishlisted={wishlistIds.includes(p.id)}
+            isCompared={compareIds.includes(p.id)}
+            onToggleWishlist={toggleWishlist}
+            onToggleCompare={toggleCompare}
+            onQuickView={setQuickViewProduct}
+            onOpenProduct={openProductPage}
+            onAddToCart={(prod) => addToCart(prod, prod.variants[0], 1)}
+          />
+        ))}
+      </div>
+    </section>
+  );
+
+  const wishlistProducts = MARKET_PRODUCTS.filter((p) => wishlistIds.includes(p.id));
+  const compareProducts = MARKET_PRODUCTS.filter((p) => compareIds.includes(p.id));
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen flex flex-col text-[#2B1E17] font-marker">
-        <Header
-          cartCount={totalItemsCount}
-          savedCount={savedIds.length}
+      <div className="min-h-screen flex flex-col font-marker text-[#2B1E17]">
+        <MarketHeader
+          activeView={view}
+          activeCategory={activeCategory}
+          searchQuery={searchQuery}
+          cartCount={cartCount}
+          wishlistCount={wishlistIds.length}
+          compareCount={compareIds.length}
+          user={user}
+          onSearchChange={setSearchQuery}
+          onSearchSubmit={() => {
+            setActiveCategory('all');
+            setView('catalog');
+          }}
+          onSelectCategory={selectCategory}
+          onNavigateView={(nextView) => {
+            setView(nextView);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onSelectProduct={openProductPage}
           onOpenCart={() => setCartOpen(true)}
-          onNavigate={handleNavigate}
         />
 
         <main className="flex-1">
-          <HeroSection
-            searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
-            onSearchSubmit={scrollToMenu}
-            onExploreMenu={scrollToMenu}
-            spotlightProduct={PRODUCTS[0]}
-            onOpenProduct={setSelectedProduct}
-          />
+          {view === 'home' && (
+            <>
+              <MarketHero onSelectCategory={selectCategory} />
 
-          {/* Recent Order Confirmation Banner if user just placed one */}
-          <AnimatePresence>
-            {lastOrder && !checkoutOpen && (
-              <motion.section
-                initial={{ opacity: 0, y: -12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -12 }}
-                className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-10 pb-2"
-              >
-                <div className="glass-bark rounded-2xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 text-sm text-[#f5e9d7]">
-                    <CheckCircle2 className="w-5 h-5 text-[#B65335] shrink-0" />
-                    <span>
-                      Last order #{lastOrder.orderId} confirmed ({formatCurrency(lastOrder.total)}) — ETA {lastOrder.eta}.
-                    </span>
+              {/* 12-Category Directory Cards */}
+              <section className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 py-4">
+                <div className="flex items-end justify-between gap-4 mb-4">
+                  <div>
+                    <p className="text-xs text-[#705443]">Shop By Department</p>
+                    <h2 className="text-2xl sm:text-3xl text-[#2B1E17]">12 Curated Categories</h2>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setLastOrder(null)}
-                    className="text-xs text-[#D8C3A5]/80 hover:text-white self-end sm:self-auto cursor-pointer"
-                  >
-                    Dismiss
-                  </button>
                 </div>
-              </motion.section>
-            )}
-          </AnimatePresence>
-
-          {/* Offers Section */}
-          <OffersBanner
-            appliedPromoCode={appliedPromoCode}
-            onApplyPromo={handleApplyPromoCode}
-          />
-
-          {/* Trending Plates Horizontal Trio */}
-          <section className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-10 py-6">
-            <div className="flex items-end justify-between gap-4 mb-5">
-              <div>
-                <p className="text-xs text-[#705443] tracking-wider">Most Ordered Tonight</p>
-                <h2 className="text-2xl sm:text-3xl text-[#2B1E17]">Trending Plates</h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveCategory('all');
-                  setSortBy('rating');
-                  scrollToMenu();
-                }}
-                className="text-xs sm:text-sm text-[#B65335] hover:text-[#8F3E25] underline underline-offset-4 cursor-pointer whitespace-nowrap"
-              >
-                See Top Rated →
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {trendingProducts.map((dish) => (
-                <motion.button
-                  key={dish.id}
-                  type="button"
-                  whileHover={{ y: -4 }}
-                  transition={{ duration: 0.2 }}
-                  onClick={() => setSelectedProduct(dish)}
-                  className="glass-bark rounded-2xl p-3 flex items-center gap-4 text-left cursor-pointer group"
-                >
-                  <DishVisual
-                    image={dish.image}
-                    alt={dish.name}
-                    variant={dish.artVariant}
-                    className="w-24 h-24 rounded-xl shrink-0"
-                    imgClassName="group-hover:scale-105 transition-transform duration-500"
-                  />
-                  <div className="min-w-0 flex-1 pr-1">
-                    <div className="flex items-center gap-1.5 text-[11px] text-[#D8C3A5]/80">
-                      <Star className="w-3 h-3 fill-[#B65335] text-[#B65335]" />
-                      <span className="tabular-nums">{dish.rating.toFixed(1)}</span>
-                      <span>·</span>
-                      <span>{dish.prepTime}</span>
-                    </div>
-                    <h3 className="mt-1 text-base text-[#f5e9d7] truncate group-hover:text-[#D8C3A5]">
-                      {dish.name}
-                    </h3>
-                    <p className="mt-1.5 text-sm text-[#B65335] tabular-nums">
-                      {formatCurrency(dish.price)}
-                    </p>
-                  </div>
-                </motion.button>
-              ))}
-            </div>
-          </section>
-
-          {/* Complete Product Catalog Section */}
-          <section
-            ref={menuRef}
-            id="menu"
-            className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-10 pt-8 pb-6 scroll-mt-24"
-          >
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 mb-6">
-              <div>
-                <p className="text-xs text-[#705443] tracking-wider">Fresh Off The Hearth</p>
-                <h2 className="text-3xl sm:text-4xl text-[#2B1E17]">
-                  {activeCategory === 'saved'
-                    ? 'Saved Favorites'
-                    : activeCategory === 'all'
-                      ? 'Explore Our Menu'
-                      : activeCategory.charAt(0).toUpperCase() + activeCategory.slice(1)}
-                </h2>
-              </div>
-
-              {/* Search & Sort Controls */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                <div className="relative flex-1 sm:w-60">
-                  <Search className="w-4 h-4 text-[#705443] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Filter dishes..."
-                    aria-label="Filter menu dishes"
-                    className="w-full rounded-xl bg-[#E4D4BC] border border-[#705443]/30 pl-10 pr-8 py-2.5 text-sm text-[#2B1E17] placeholder:text-[#705443]/70 focus:outline-none focus:border-[#B65335]"
-                  />
-                  {searchQuery && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+                  {MARKET_CATEGORIES.map((cat) => (
                     <button
+                      key={cat.id}
                       type="button"
-                      onClick={() => setSearchQuery('')}
-                      aria-label="Clear filter"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#705443] hover:text-[#2B1E17] cursor-pointer"
+                      onClick={() => selectCategory(cat.id)}
+                      className="glass-bark rounded-2xl p-3.5 text-left hover:border-[#B65335] transition-all hover:-translate-y-0.5 cursor-pointer"
                     >
-                      <X className="w-4 h-4" />
+                      <p className="text-sm text-[#f5e9d7] truncate">{cat.shortLabel}</p>
+                      <p className="mt-1 text-[10px] text-[#D8C3A5]/70 line-clamp-1">{cat.tagline}</p>
                     </button>
-                  )}
+                  ))}
                 </div>
+              </section>
 
-                <div className="relative flex items-center">
-                  <SlidersHorizontal className="w-4 h-4 text-[#705443] absolute left-3.5 pointer-events-none" />
-                  <select
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as SortOption)}
-                    aria-label="Sort menu"
-                    className="w-full sm:w-auto rounded-xl bg-[#E4D4BC] border border-[#705443]/30 pl-10 pr-8 py-2.5 text-sm text-[#2B1E17] focus:outline-none focus:border-[#B65335] cursor-pointer"
-                  >
-                    <option value="featured">Featured Order</option>
-                    <option value="rating">Highest Rated</option>
-                    <option value="price_asc">Price: Low to High</option>
-                    <option value="price_desc">Price: High to Low</option>
-                  </select>
+              {renderSection('Deals of the Day', 'Deep markdowns ending soon', dealsProducts, 'deals')}
+              {renderSection('Trending Flagships', 'Top visual drops right now', trendingProducts, 'all')}
+
+              {/* Promotional Coupons Band */}
+              <section className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 py-6">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {COUPONS.map((coupon) => {
+                    const isActive = appliedCouponCode === coupon.code;
+                    return (
+                      <div
+                        key={coupon.code}
+                        className="glass-bark rounded-2xl p-5 flex items-center justify-between gap-4"
+                      >
+                        <div className="min-w-0">
+                          <div className="inline-flex items-center gap-1.5 text-xs text-[#B65335]">
+                            <Tag className="w-3.5 h-3.5" />
+                            <span>{coupon.code}</span>
+                          </div>
+                          <h3 className="mt-1 text-lg text-[#f5e9d7] truncate">{coupon.title}</h3>
+                          <p className="mt-0.5 text-[11px] text-[#D8C3A5]/75">{coupon.description}</p>
+                        </div>
+                        <LiquidMetalButton
+                          variant={isActive ? 'rust' : 'silver'}
+                          size="sm"
+                          onClick={() => handleApplyCoupon(coupon.code)}
+                        >
+                          {isActive ? <Check className="w-3.5 h-3.5" /> : null}
+                          <span>{isActive ? 'Applied' : 'Apply'}</span>
+                        </LiquidMetalButton>
+                      </div>
+                    );
+                  })}
                 </div>
-              </div>
-            </div>
+              </section>
 
-            {/* Category Tabs */}
-            <div className="mb-8">
-              <CategoryStrip
-                activeCategory={activeCategory}
-                onSelectCategory={setActiveCategory}
-                counts={categoryCounts}
-              />
-            </div>
+              {renderSection('Best Sellers', 'Most ordered by our community', bestSellers, 'all')}
+              {renderSection('New Arrivals', 'Freshly stocked across departments', newArrivals, 'all')}
+              {renderSection('Recommended For You', 'Hand-picked pairings', recommendedProducts, 'all')}
 
-            {/* Catalog Grid */}
-            {filteredProducts.length === 0 ? (
-              <div className="glass-bark rounded-[28px] p-12 text-center">
-                <h3 className="text-2xl text-[#f5e9d7]">
-                  {activeCategory === 'saved'
-                    ? 'No saved favorites yet'
-                    : 'No dishes match that search'}
-                </h3>
-                <p className="mt-2 text-sm text-[#D8C3A5]/78 max-w-md mx-auto">
-                  {activeCategory === 'saved'
-                    ? 'Tap the heart icon on any plate to keep it ready for your next craving.'
-                    : 'Try clearing your search filter or picking another kitchen category.'}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveCategory('all');
-                    setSearchQuery('');
-                  }}
-                  className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#B65335] text-[#fff6ea] text-sm hover:bg-[#8F3E25] transition-colors cursor-pointer"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>Reset Filters</span>
-                </button>
+              {recentlyViewed.length > 0 &&
+                renderSection('Recently Viewed', 'Pick up where you left off', recentlyViewed)}
+            </>
+          )}
+
+          {view === 'catalog' && (
+            <CatalogView
+              products={catalogProducts}
+              activeCategory={activeCategory}
+              searchQuery={searchQuery}
+              selectedBrands={selectedBrands}
+              minRating={minRating}
+              maxPrice={maxPrice}
+              sortBy={sortBy}
+              wishlistIds={wishlistIds}
+              compareIds={compareIds}
+              onCategoryChange={setActiveCategory}
+              onToggleBrand={(brand) =>
+                setSelectedBrands((prev) =>
+                  prev.includes(brand) ? prev.filter((b) => b !== brand) : [...prev, brand]
+                )
+              }
+              onMinRatingChange={setMinRating}
+              onMaxPriceChange={setMaxPrice}
+              onSortChange={setSortBy}
+              onResetFilters={resetFilters}
+              onToggleWishlist={toggleWishlist}
+              onToggleCompare={toggleCompare}
+              onQuickView={setQuickViewProduct}
+              onOpenProduct={openProductPage}
+              onAddToCart={(p) => addToCart(p, p.variants[0], 1)}
+            />
+          )}
+
+          {view === 'product' && activeProduct && (
+            <ProductDetailsView
+              product={activeProduct}
+              relatedProducts={MARKET_PRODUCTS.filter(
+                (p) => p.id !== activeProduct.id && (p.category === activeProduct.category || p.flags.recommended)
+              ).slice(0, 4)}
+              isWishlisted={wishlistIds.includes(activeProduct.id)}
+              isCompared={compareIds.includes(activeProduct.id)}
+              wishlistIds={wishlistIds}
+              compareIds={compareIds}
+              onBack={() => setView('catalog')}
+              onToggleWishlist={toggleWishlist}
+              onToggleCompare={toggleCompare}
+              onAddToCart={addToCart}
+              onOpenProduct={openProductPage}
+              onQuickView={setQuickViewProduct}
+            />
+          )}
+
+          {view === 'wishlist' && (
+            <section className="max-w-[1400px] mx-auto px-3 sm:px-6 lg:px-8 py-6">
+              <div className="mb-6">
+                <p className="text-xs text-[#705443]">Saved Items</p>
+                <h1 className="text-3xl sm:text-4xl text-[#2B1E17]">
+                  Your Wishlist ({wishlistProducts.length})
+                </h1>
               </div>
-            ) : (
-              <motion.div
-                layout
-                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"
-              >
-                <AnimatePresence mode="popLayout">
-                  {filteredProducts.map((product) => (
-                    <ProductCard
-                      key={product.id}
-                      product={product}
-                      isSaved={savedIds.includes(product.id)}
-                      onToggleSave={handleToggleSave}
-                      onOpenDetail={setSelectedProduct}
-                      onQuickAdd={handleQuickAdd}
+              {wishlistProducts.length === 0 ? (
+                <div className="glass-bark rounded-[28px] p-12 text-center">
+                  <div className="w-16 h-16 rounded-2xl glass-bark-soft flex items-center justify-center text-[#D8C3A5] mx-auto mb-4">
+                    <Heart className="w-8 h-8" />
+                  </div>
+                  <h2 className="text-2xl text-[#f5e9d7]">Your wishlist is empty</h2>
+                  <p className="mt-2 text-sm text-[#D8C3A5]/80">
+                    Tap the heart icon on any item to save it for later.
+                  </p>
+                  <div className="mt-6">
+                    <LiquidMetalButton variant="silver" onClick={() => selectCategory('all')}>
+                      Explore Marketplace
+                    </LiquidMetalButton>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                  {wishlistProducts.map((p) => (
+                    <MarketProductCard
+                      key={p.id}
+                      product={p}
+                      isWishlisted
+                      isCompared={compareIds.includes(p.id)}
+                      onToggleWishlist={toggleWishlist}
+                      onToggleCompare={toggleCompare}
+                      onQuickView={setQuickViewProduct}
+                      onOpenProduct={openProductPage}
+                      onAddToCart={(prod) => addToCart(prod, prod.variants[0], 1)}
                     />
                   ))}
-                </AnimatePresence>
-              </motion.div>
-            )}
-          </section>
+                </div>
+              )}
+            </section>
+          )}
+
+          {view === 'compare' && (
+            <CompareView
+              products={compareProducts}
+              onRemove={(id) => setCompareIds((prev) => prev.filter((x) => x !== id))}
+              onClearAll={() => setCompareIds([])}
+              onAddToCart={(p) => addToCart(p, p.variants[0], 1)}
+              onOpenProduct={openProductPage}
+              onExplore={() => selectCategory('all')}
+            />
+          )}
+
+          {view === 'account' && (
+            <AccountView
+              user={user}
+              orders={orders}
+              wishlistCount={wishlistIds.length}
+              onLogin={(profile) => {
+                setUser(profile);
+                showToast(`Signed in as ${profile.name}`);
+              }}
+              onLogout={() => {
+                setUser(null);
+                showToast('Signed out');
+              }}
+              onUpdateProfile={(updated) => {
+                setUser(updated);
+                showToast('Profile saved');
+              }}
+              onExplore={() => selectCategory('all')}
+            />
+          )}
         </main>
 
-        <Footer
-          onSelectCategory={(cat) => {
-            setActiveCategory(cat);
-            scrollToMenu();
-          }}
-          onScrollToOffers={() =>
-            document.getElementById('offers')?.scrollIntoView({ behavior: 'smooth' })
-          }
+        <MarketFooter onSelectCategory={selectCategory} onNavigateView={setView} />
+
+        {/* Modals & Drawers */}
+        <QuickViewModal
+          product={quickViewProduct}
+          onClose={() => setQuickViewProduct(null)}
+          onOpenFullPage={openProductPage}
+          onAddToCart={(p, v, q) => addToCart(p, v, q, false)}
         />
 
-        {/* Product Detail Customization Modal */}
-        <ProductDetailModal
-          product={selectedProduct}
-          isSaved={selectedProduct ? savedIds.includes(selectedProduct.id) : false}
-          onClose={() => setSelectedProduct(null)}
-          onToggleSave={handleToggleSave}
-          onAddToCart={addItemToCart}
-        />
-
-        {/* Shopping Bag Slide-Over Drawer */}
-        <CartDrawer
+        <MarketCartDrawer
           isOpen={cartOpen}
           items={cartItems}
           subtotal={subtotal}
           discount={discount}
-          deliveryFee={deliveryFee}
+          shippingFee={shippingFee}
           tax={tax}
           total={total}
-          appliedPromo={appliedPromo}
-          promoError={promoError}
+          appliedCoupon={appliedCoupon}
+          couponError={couponError}
           onClose={() => setCartOpen(false)}
-          onUpdateQty={handleUpdateQty}
-          onRemoveItem={handleRemoveItem}
-          onApplyPromoCode={handleApplyPromoCode}
-          onRemovePromo={() => {
-            setAppliedPromoCode(null);
-            setPromoError(null);
+          onUpdateQty={(cartKey, delta) =>
+            setCartItems((prev) =>
+              prev
+                .map((i) => (i.cartKey === cartKey ? { ...i, quantity: i.quantity + delta } : i))
+                .filter((i) => i.quantity > 0)
+            )
+          }
+          onRemoveItem={(cartKey) =>
+            setCartItems((prev) => prev.filter((i) => i.cartKey !== cartKey))
+          }
+          onApplyCoupon={handleApplyCoupon}
+          onRemoveCoupon={() => {
+            setAppliedCouponCode(null);
+            setCouponError(null);
           }}
           onCheckout={() => {
             setCartOpen(false);
@@ -561,28 +591,28 @@ export default function App() {
           }}
         />
 
-        {/* Checkout Flow & Order Confirmation Modal */}
-        <CheckoutModal
+        <MarketCheckoutModal
           isOpen={checkoutOpen}
+          user={user}
           items={cartItems}
           subtotal={subtotal}
           discount={discount}
-          deliveryFee={deliveryFee}
+          shippingFee={shippingFee}
           tax={tax}
           total={total}
-          promoCode={appliedPromo?.code}
+          couponCode={appliedCoupon?.code}
           onClose={() => setCheckoutOpen(false)}
           onOrderPlaced={handleOrderPlaced}
+          onViewOrders={() => setView('account')}
         />
 
-        {/* Toast Notification */}
+        {/* Toast Feedback */}
         <AnimatePresence>
           {toast && (
             <motion.div
-              initial={{ opacity: 0, y: 24 }}
+              initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 24 }}
-              transition={{ duration: 0.2 }}
+              exit={{ opacity: 0, y: 20 }}
               role="status"
               aria-live="polite"
               className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] glass-bark-deep rounded-2xl px-5 py-3 text-sm text-[#f5e9d7] border border-[#B65335]/60 whitespace-nowrap max-w-[92vw] truncate"
